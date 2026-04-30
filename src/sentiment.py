@@ -8,12 +8,25 @@ For each TMDB movie that has matched RT reviews we compute:
   3. top_terms        — most frequent non-stopword terms in reviews
                         (lightweight "topic" signal)
 
-The RT dataset already ships a scoreSentiment column (POSITIVE / NEGATIVE / NaN),
-so we use that directly rather than training a classifier.
+This module uses NLTK's VADER SentimentIntensityAnalyzer to extract continuous 
+polarity scores directly from the text, bypassing binary POSITIVE/NEGATIVE labels.
 """
 
 from collections import Counter
 from src.preprocessing import clean_text
+import nltk
+from nltk.sentiment.vader import SentimentIntensityAnalyzer
+
+
+#download and initialize the analyzer 
+try:
+    nltk.data.find('sentiment/vader_lexicon.zip')
+except LookupError:
+    print("  Downloading NLTK VADER lexicon...")
+    nltk.download('vader_lexicon', quiet=True)
+
+sia = SentimentIntensityAnalyzer()
+
 
 
 def build_review_profiles(matched_rt_df):
@@ -38,11 +51,21 @@ def build_review_profiles(matched_rt_df):
     profiles = {}
 
     for tmdb_id, group in matched_rt_df.groupby('tmdbId'):
-        sentiments = group['scoreSentiment'].dropna().str.upper()
-        n_pos = (sentiments == 'POSITIVE').sum()
-        n_neg = (sentiments == 'NEGATIVE').sum()
-        total_labeled = n_pos + n_neg
-        sentiment_score = (n_pos / total_labeled) if total_labeled > 0 else 0.5
+        sentiment_sum = 0.0
+        valid_reviews = 0
+        
+        # Calculate continuous sentiment from the actual review text
+        for text in group['reviewText'].dropna():
+            text_str = str(text).strip()
+            if text_str:
+                # VADER compound score ranges from -1.0 to 1.0
+                compound_score = sia.polarity_scores(text_str)['compound']
+                # Map the [-1.0, 1.0] range to [0.0, 1.0] to fit the hybrid scale
+                normalized_score = (compound_score + 1.0) / 2.0
+                sentiment_sum += normalized_score
+                valid_reviews += 1
+
+        sentiment_score = (sentiment_sum / valid_reviews) if valid_reviews > 0 else 0.5
 
         # Flatten all token lists into one list for this movie
         all_tokens = []

@@ -118,7 +118,7 @@ def main():
 
     # Build the recommender
     print("Loading data and building representations...")
-    recommender = HybridRecommender(alpha=0.6, beta=0.25, gamma=0.15)
+    recommender = HybridRecommender(alpha=0.7, beta=0.1, gamma=0.2) #tuned weights 
     recommender.fit(load_reviews=not args.no_reviews)
 
     # Collect user input

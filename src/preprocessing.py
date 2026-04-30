@@ -5,6 +5,7 @@ Data loading, text cleaning, and dataset matching utilities.
 import re
 import os
 import pandas as pd
+import difflib
 
 # Hardcoded English stopwords — no external dependency needed
 STOPWORDS = {
@@ -131,15 +132,45 @@ def load_rt_data():
 
 def match_rt_to_tmdb(tmdb_df, rt_df):
     """
-    Match RT reviews to TMDB movies by normalized title.
-    Returns RT reviews DataFrame with an added tmdbId column,
-    filtered to only rows that matched a TMDB movie.
+   Match RT reviews to TMDB movies by normalized title,
+    falling back to fuzzy matching for slight spelling/punctuation variations.
     """
+    print("  Matching RT reviews to TMDB (Exact + Fuzzy)...")
     title_to_id = dict(zip(tmdb_df['title_normalized'], tmdb_df['tmdbId']))
+    tmdb_titles = list(title_to_id.keys())
+    
+    # Get unique RT titles to avoid running fuzzy match 1.4 million times
+    unique_rt_titles = rt_df['title_normalized'].dropna().unique()
+    total_titles = len(unique_rt_titles)
+
+    mapping = {}
+    exact_count = 0
+    fuzzy_count = 0
+    
+    for i, rt_title in enumerate(unique_rt_titles):
+        if i % 10000 == 0 or i == total_titles - 1:
+            pct = (i / total_titles) * 100
+            print(f"    Progress: {i:,} / {total_titles:,} titles ({pct:.1f}%)")
+
+        # Fast path: Exact match
+        if rt_title in title_to_id:
+            mapping[rt_title] = title_to_id[rt_title]
+            exact_count += 1
+        else:
+            # Slow path: Fuzzy match (cutoff=0.90 prevents wild false positives)
+            matches = difflib.get_close_matches(rt_title, tmdb_titles, n=1, cutoff=0.90)
+            if matches:
+                mapping[rt_title] = title_to_id[matches[0]]
+                fuzzy_count += 1
+                
+    print(f"    Exact title matches: {exact_count}")
+    print(f"    Fuzzy title matches: {fuzzy_count}")
+    
     rt_df = rt_df.copy()
-    rt_df['tmdbId'] = rt_df['title_normalized'].map(title_to_id)
+    rt_df['tmdbId'] = rt_df['title_normalized'].map(mapping)
     matched = rt_df.dropna(subset=['tmdbId']).copy()
     matched['tmdbId'] = matched['tmdbId'].astype(int)
+    
     n_movies = matched['tmdbId'].nunique()
-    print(f"  Matched RT reviews to {n_movies}/{len(tmdb_df)} TMDB movies.")
+    print(f"  Final Review Coverage: {n_movies}/{len(tmdb_df)} TMDB movies.")
     return matched
