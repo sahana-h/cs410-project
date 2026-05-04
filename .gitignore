@@ -1,6 +1,12 @@
 # Data files
 data/
 
+# Cached pickles produced by demo.ipynb
+cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
 
 # Python
 __pycache__/
